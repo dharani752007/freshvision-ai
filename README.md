@@ -4,7 +4,7 @@ An image-based produce inspection workbench that identifies fruit and vegetable 
 
 ## Live Application
 
-- **Working Frontend URL:** [https://ais-pre-ehx42h5t7rvcjj77dvaqtq-1036212043153.asia-northeast1.run.app](https://ais-pre-ehx42h5t7rvcjj77dvaqtq-1036212043153.asia-northeast1.run.app)
+- **Working Frontend URL:**
 
 > **Note:** If you publish updates from AI Studio, replace the URL above with your latest published app URL if it changes.
 
