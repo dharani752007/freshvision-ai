@@ -1,0 +1,112 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidInspectionRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'sampleName', 'produceType', 'freshnessClass',
+          'predictedLabel', 'confidence', 'freshProbability', 'rottenProbability',
+          'qualityGrade', 'shelfLifeEstimate', 'visualExplanation', 'storageRecommendation',
+          'defectCount', 'inferenceMs', 'batchCode', 'source', 'topDefects',
+          'createdAtIso', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'sampleName', 'produceType', 'freshnessClass',
+          'predictedLabel', 'confidence', 'freshProbability', 'rottenProbability',
+          'qualityGrade', 'shelfLifeEstimate', 'visualExplanation', 'storageRecommendation',
+          'defectCount', 'inferenceMs', 'batchCode', 'source', 'topDefects',
+          'createdAtIso', 'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.sampleName is string && data.sampleName.size() >= 1 && data.sampleName.size() <= 120
+        && data.produceType is string && data.produceType.size() >= 1 && data.produceType.size() <= 64
+        && data.freshnessClass is string && data.freshnessClass in ['Fresh', 'Rotten', 'Unknown']
+        && data.predictedLabel is string && data.predictedLabel.size() >= 1 && data.predictedLabel.size() <= 64
+        && (data.confidence is int || data.confidence is float) && data.confidence >= 0 && data.confidence <= 100
+        && (data.freshProbability is int || data.freshProbability is float) && data.freshProbability >= 0 && data.freshProbability <= 100
+        && (data.rottenProbability is int || data.rottenProbability is float) && data.rottenProbability >= 0 && data.rottenProbability <= 100
+        && data.qualityGrade is string && data.qualityGrade in ['Grade A (Prime)', 'Grade B (Acceptable)', 'Reject (Spoiled)', 'N/A']
+        && data.shelfLifeEstimate is string && data.shelfLifeEstimate.size() <= 120
+        && data.visualExplanation is string && data.visualExplanation.size() <= 600
+        && data.storageRecommendation is string && data.storageRecommendation.size() <= 320
+        && data.defectCount is int && data.defectCount >= 0 && data.defectCount <= 20
+        && data.inferenceMs is int && data.inferenceMs >= 0 && data.inferenceMs <= 120000
+        && data.batchCode is string && data.batchCode.size() >= 1 && data.batchCode.size() <= 48
+        && data.source is string && data.source in ['upload', 'sample', 'camera']
+        && data.topDefects is list && data.topDefects.size() <= 6
+        && (data.topDefects.size() == 0 || (data.topDefects[0] is string && data.topDefects[0].size() <= 64))
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 40
+        && data.createdAt == request.time;
+    }
+
+    function isValidValidationRun(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'passedCount', 'failedCount', 'totalCount', 'summary', 'createdAtIso', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'passedCount', 'failedCount', 'totalCount', 'summary', 'createdAtIso', 'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.passedCount is int && data.passedCount >= 0 && data.passedCount <= 50
+        && data.failedCount is int && data.failedCount >= 0 && data.failedCount <= 50
+        && data.totalCount is int && data.totalCount >= 0 && data.totalCount <= 50
+        && data.passedCount + data.failedCount == data.totalCount
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.createdAtIso is string && data.createdAtIso.size() >= 10 && data.createdAtIso.size() <= 40
+        && data.createdAt == request.time;
+    }
+
+    match /users/{userId}/inspections/{inspectionId} {
+      allow get: if isOwner(userId) && isValidId(inspectionId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isOwner(userId) && isValidId(inspectionId) && isValidInspectionRecord(incoming(), userId);
+      // Inspection audit records are immutable once logged; inspectors may delete records they own.
+      allow update: if false;
+      allow delete: if isOwner(userId) && isValidId(inspectionId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/validationRuns/{runId} {
+      allow get: if isOwner(userId) && isValidId(runId) && existing().ownerId == request.auth.uid;
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isOwner(userId) && isValidId(runId) && isValidValidationRun(incoming(), userId);
+      allow update: if false;
+      allow delete: if isOwner(userId) && isValidId(runId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}
